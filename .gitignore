@@ -1,0 +1,40 @@
+# --- Sekrety i środowisko ---
+.env
+.env.*
+!.env.example
+venv/
+.venv/
+
+# --- Python / testy ---
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# --- System / edytory ---
+Thumbs.db
+desktop.ini
+.DS_Store
+.vscode/
+.idea/
+~$*
+
+# --- Narzędzia AI (Claude Code, graphify) ---
+.claude/
+CLAUDE.md
+graphify-out/
+
+# --- PRD (wysyłany osobno) ---
+PRD_Asystent_Kulinarny.docx
+PRD_Product Requirements Document.pdf
+PRD_Product Requirements Document_Formatka.docx
+
+# --- Materiały z zajęć i do tworzenia PRD ---
+Materiały interaktywne/
+Materiały interaktywne - wypełnione/
+Persony.txt
+Postepy historyjek*.json
+dane_chatbota_grupa_67*.csv
+diagram_przypadkow_uzycia*.drawio
+prompt_systemowy_grupa_67*.json
+ER_Evaluation Report.pdf
+ER_Evaluation Report_Formatka.docx

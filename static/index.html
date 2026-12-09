@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Asystent Kulinarny</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+  <script src="appearance.js"></script>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <div class="board-top">
+        <h1>Asystent Kulinarny</h1>
+        <div class="switches" role="group" aria-label="Wygląd">
+          <button id="layout-toggle" type="button" aria-pressed="false">Widok laptopa</button>
+          <button id="theme-toggle" type="button" aria-pressed="false">Motyw nocny</button>
+        </div>
+      </div>
+      <button id="place" class="destination" type="button" hidden>Ustaw lokalizację</button>
+    </header>
+    <nav id="tabs" class="tabs" hidden>
+      <button type="button" data-view="chat">Rozmowa</button>
+      <button type="button" data-view="profile">Wiedza o użytkowniku</button>
+    </nav>
+    <p id="storage-warning" class="warning" role="alert" hidden>Przeglądarka blokuje zapis. Zmiany znikną po zamknięciu strony.</p>
+
+    <section id="consent" class="sheet">
+      <h2>Zanim zaczniemy</h2>
+      <p>Żeby znaleźć lokale w pobliżu, aplikacja wyśle przybliżone położenie (do ok. 100 m) do serwerów map OpenStreetMap. Wpisany adres trafi do wyszukiwarki Nominatim.</p>
+      <p>Treść rozmowy przetwarza model AI w usłudze Groq. Nie podawaj w niej danych osobowych. Rozmowa nie jest zapisywana na tym komputerze.</p>
+      <p>Na tym komputerze zapisują się pobrane listy lokali, a w tej przeglądarce imię, lokalizacja i ulubione lokale. Można je zmienić i usunąć w zakładce „Wiedza o użytkowniku”. Imię nie jest nigdzie wysyłane. Przeglądarka pamięta też wybrany wygląd.</p>
+      <button id="agree" class="primary" type="button">Zgadzam się</button>
+    </section>
+
+    <section id="who" class="sheet" hidden>
+      <h2>Jak masz na imię?</h2>
+      <form id="who-form">
+        <label for="who-name">Imię</label>
+        <div class="row">
+          <input id="who-name" maxlength="40" required autocomplete="given-name">
+          <button class="primary" type="submit">Zapisz</button>
+        </div>
+      </form>
+      <button id="who-skip" class="plain" type="button">Pomiń</button>
+    </section>
+
+    <section id="locate" class="sheet" hidden>
+      <h2>Gdzie szukać?</h2>
+      <button id="gps" class="primary" type="button">Użyj mojej lokalizacji</button>
+      <form id="address">
+        <label for="q">Albo wpisz adres lub miasto</label>
+        <div class="row">
+          <input id="q" minlength="2" maxlength="200" required autocomplete="street-address">
+          <button class="secondary" type="submit">Ustaw</button>
+        </div>
+      </form>
+      <p id="locate-status" role="status"></p>
+      <button id="skip" class="plain" type="button">Wróć</button>
+    </section>
+
+    <section id="profile" class="sheet" hidden>
+      <h2>Wiedza o użytkowniku</h2>
+      <div class="about">
+        <form id="name-form">
+          <label for="profile-name">Imię</label>
+          <div class="row">
+            <input id="profile-name" maxlength="40" autocomplete="given-name">
+            <button class="secondary" type="submit">Zapisz</button>
+          </div>
+          <p id="name-status" role="status"></p>
+        </form>
+        <h3>Lokalizacja</h3>
+        <p id="profile-place"></p>
+        <div class="row">
+          <button id="place-change" class="secondary" type="button">Zmień</button>
+          <button id="place-remove" class="plain" type="button">Usuń</button>
+        </div>
+        <button id="forget" class="plain" type="button">Usuń moje dane</button>
+      </div>
+      <div class="saved">
+        <h3 id="favorites-title" tabindex="-1">Ulubione lokale</h3>
+        <p id="no-favorites">Lista jest pusta. Dotknij serduszka przy nazwie lokalu w rozmowie.</p>
+        <ol id="favorites" class="route"></ol>
+      </div>
+    </section>
+
+    <main id="chat" hidden>
+      <div id="log" role="log" aria-live="polite" tabindex="0" aria-label="Rozmowa"></div>
+      <div id="quick" class="quick">
+        <button type="button" data-say="Pokaż najbliższe restauracje">Najbliższe</button>
+        <button type="button" data-say="Co jest teraz otwarte w pobliżu?">Otwarte teraz</button>
+        <button type="button" data-say="Znajdź pizzę w pobliżu">Pizza</button>
+        <button type="button" data-say="Pokaż coś taniego w pobliżu">Tanio</button>
+        <button type="button" data-say="Gdzie w pobliżu są promocje?">Promocje</button>
+      </div>
+      <form id="form" class="row composer">
+        <label class="sr" for="text">Wiadomość</label>
+        <input id="text" maxlength="500" required autocomplete="off" placeholder="Na co masz ochotę?">
+        <button id="send" class="primary" type="submit">Wyślij</button>
+      </form>
+    </main>
+    <footer>Dane lokali: <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>. Oceny, opinie, ceny i promocje to dane przykładowe.</footer>
+  </div>
+  <script src="profile.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
