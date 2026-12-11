@@ -417,7 +417,7 @@ def test_model_arguments_for_price_and_promo():
 
 def test_model_arguments_drop_unknown_diet():
     assert llm._arguments('{"diet": "gluten_free"}')["diet"] == "gluten_free"
-    for bad in ('{"diet": "keto"}', '{"diet": ""}', '{"diet": 1}'):
+    for bad in ('{"diet": "keto"}', '{"diet": ""}', '{"diet": 1}', '{"diet": "halal"}', '{"diet": "kosher"}'):
         assert "diet" not in llm._arguments(bad)
 
 

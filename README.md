@@ -1,6 +1,6 @@
 # Asystent Kulinarny (demo)
 
-Chatbot polecający restauracje w okolicy. Na każde pytanie pokazuje trzy lokale: dwa polecane i jeden słabszy, z podanym powodem.
+Chatbot polecający restauracje w okolicy. Na pytanie o lokal pokazuje do trzech lokali, zwykle dwa polecane i jeden słabszy, z podanym powodem.
 
 Działa w przeglądarce na Twoim komputerze. Odpowiedzi pisze model AI w usłudze Groq, a lokale pochodzą wyłącznie z bazy demonstracyjnej Lublina.
 
@@ -11,7 +11,7 @@ Działa w przeglądarce na Twoim komputerze. Odpowiedzi pisze model AI w usłudz
 | **Platforma i model** | Groq (https://groq.com), model `openai/gpt-oss-120b`. Gdy nie odpowie (np. limit), aplikacja sama przechodzi na `openai/gpt-oss-20b`. |
 | **Klucz API** | Plik `.env` **poza folderem projektu**: Windows `%LOCALAPPDATA%\asystent-kulinarny\.env`, macOS/Linux `~/asystent-kulinarny/.env`. Na Windowsie `start.bat` sam tworzy ten plik i otwiera go w Notatniku. Szczegóły: [Klucz API](#klucz-api). |
 | **Baza danych** | `app/data/lublin.json`: 360 restauracji i barów z Lublina. Oceny, opinie, ceny i promocje są wymyślone. Szczegóły: [Baza danych](#baza-danych). |
-| **Narzędzia** | Model może tylko **wyszukać lokale** w bazie (narzędzie `search_restaurants`). Nie rezerwuje, nie składa zamówień i nie wysyła maili. Szczegóły: [Narzędzia chatbota](#narzędzia-chatbota). |
+| **Narzędzia** | Model ma dwa narzędzia, oba tylko do odczytu: **wyszukanie lokali** w bazie (`search_restaurants`) i oznaczenie pytania spoza tematu (`off_topic`). Nie rezerwuje, nie składa zamówień i nie wysyła maili. Szczegóły: [Narzędzia chatbota](#narzędzia-chatbota). |
 | **Prompt systemowy** | `app/prompt.md` |
 
 W repozytorium nie ma żadnego klucza. Wzór pliku z pustym miejscem na klucz to `.env.example`.
@@ -25,7 +25,7 @@ W repozytorium nie ma żadnego klucza. Wzór pliku z pustym miejscem na klucz to
 ## Uruchomienie na Windowsie
 
 1. Zainstaluj Pythona. W instalatorze **zaznacz „Add python.exe to PATH”**.
-2. Pobierz projekt: `git clone <adres repozytorium>` albo na GitHubie **Code → Download ZIP** i rozpakuj.
+2. Pobierz projekt: `git clone https://github.com/Piotr-Bednarski/chatbot_projekt.git` albo na GitHubie **Code → Download ZIP** i rozpakuj.
 3. Otwórz folder projektu i kliknij dwukrotnie **`start.bat`**.
 4. Przy pierwszym uruchomieniu skrypt:
    - utworzy środowisko i zainstaluje biblioteki z `requirements.txt` (minuta lub dwie),
@@ -71,7 +71,7 @@ Aby zatrzymać aplikację, naciśnij Ctrl+C w Terminalu.
 
 ## Klucz API
 
-Aplikacja czyta klucz **tylko** z tego pliku:
+Aplikacja czyta klucz z tego pliku (albo ze zmiennej środowiskowej `GROQ_API_KEY`, jeśli jest ustawiona w systemie):
 
 | System | Plik z kluczem |
 |---|---|
@@ -86,7 +86,7 @@ Opcjonalnie w tym samym pliku można zmienić listę modeli (`GROQ_MODELS`, opis
 
 ## Pierwsza rozmowa
 
-1. Zaakceptuj ekran zgody i podaj imię (zostaje w przeglądarce).
+1. Zaakceptuj ekran zgody. Możesz podać imię albo pominąć ten krok (imię zostaje w przeglądarce).
 2. Ustaw lokalizację: wpisz adres albo kliknij „Użyj mojej lokalizacji”. **Żeby zobaczyć bazę demonstracyjną, podaj adres w Lublinie**, np. `Plac Litewski, Lublin`. Poza Lublinem chatbot odpowiada, że ma tylko bazę Lublina, i nie pokazuje lokali. W zakładce „Wiedza o użytkowniku” można zapisać do 5 lokalizacji (np. dom i praca). Przy kilku zapisanych chatbot przy pierwszym wyszukiwaniu w rozmowie pyta, od której szukać, i pamięta wybór do odświeżenia strony; zmienisz go przyciskiem z nazwą miejsca u góry ekranu.
 3. Przykładowe pytania:
    - „Polecisz coś z kuchni gruzińskiej?”
@@ -104,11 +104,11 @@ Model ma dwa narzędzia (function calling), oba tylko do odczytu:
 - **`search_restaurants`** wyszukuje lokale w bazie Lublina w pobliżu ustawionej lokalizacji albo adresu podanego w wiadomości. Parametry: kuchnia, nazwa lokalu, dieta, „otwarte teraz”, cena maksymalna, tylko promocje oraz miejsce podane w wiadomości (adres zamieniany na współrzędne przez Nominatim). Wynik to trzy karty lokali.
 - **`off_topic`** oznacza pytanie spoza tematu restauracji. Aplikacja odpowiada wtedy stałym tekstem, innym przy kolejnych takich pytaniach pod rząd: najpierw mówi, do czego służy, potem przypomina to innymi słowami, a od trzeciego razu podaje adres kontaktowy (`pomoc@asystentkulinarny.pl`, adres przykładowy, ten sam co przy reklamacjach). Normalne pytanie zeruje licznik.
 
-Chatbot **niczego nie zapisuje ani nie wysyła**: nie robi rezerwacji, nie składa zamówień, nie wysyła maili. Na prośby o rezerwację, zamówienie, reklamację, kontakt z człowiekiem albo pytanie „czy jesteś botem” odpowiada stałym tekstem z `app/templates.py`, bez udziału modelu.
+Chatbot **niczego nie zapisuje ani nie wysyła**: nie robi rezerwacji, nie składa zamówień, nie wysyła maili. Na krótkie prośby o rezerwację lub zamówienie oraz na reklamację, prośbę o kontakt z człowiekiem albo pytanie „czy jesteś botem” odpowiada stałym tekstem z `app/templates.py`, bez udziału modelu. Dłuższe wiadomości ocenia model.
 
 ## Baza danych
 
-**Co zawiera:** `app/data/lublin.json` to 360 restauracji i barów szybkiej obsługi z Lublina. Oceny, liczby ocen, opinie, ceny, promocje i oznaczenie „dania bezglutenowe” są **wymyślone** (generator z ustalonym ziarnem w `tools/build_lublin.py`) i nie opisują tych firm. Nazwy, kuchnie, godziny otwarcia, telefony i linki pochodzą z OpenStreetMap, a brakujące adresy z Nominatim. Baza nie zawiera danych żadnych osób.
+**Co zawiera:** `app/data/lublin.json` to 360 restauracji i barów szybkiej obsługi z Lublina. Oceny, liczby ocen, opinie, ceny i promocje są **wymyślone** (generator z ustalonym ziarnem w `tools/build_lublin.py`) i nie opisują tych firm. Oznaczenie „dania bezglutenowe” to również dane przykładowe, wpisane ręcznie w `app/data/lublin_reczne.json`. Nazwy, kuchnie, godziny otwarcia, telefony i linki pochodzą z OpenStreetMap, a brakujące adresy z Nominatim. Baza nie zawiera danych żadnych osób.
 
 ### Jak dopisać rekord testowy
 
@@ -166,7 +166,7 @@ Przebudowa bazy od zera (kilka minut, nadpisuje `lublin.json`):
 
 ## Prywatność
 
-Imię, zapisane lokalizacje (do 5) i ulubione lokale zapisują się w przeglądarce (`localStorage`). Widać je i można je usunąć w zakładce „Wiedza o użytkowniku”. Imię nie jest wysyłane do serwera ani do modelu. Nazwy zapisanych miejsc zostają w przeglądarce, a lokalny serwer dostaje tylko współrzędne wybranego miejsca. Do wyszukiwarki Nominatim trafia tylko adres wpisany na ekranie „Gdzie szukać?” albo podany w wiadomości.
+Treść rozmowy (ostatnie wiadomości i dane pokazanych lokali, bez imienia i współrzędnych) trafia do Groq, który pisze odpowiedzi. Imię, zapisane lokalizacje (do 5) i ulubione lokale zapisują się w przeglądarce (`localStorage`). Widać je i można je usunąć w zakładce „Wiedza o użytkowniku”. Imię nie jest wysyłane do serwera ani do modelu. Nazwy zapisanych miejsc zostają w przeglądarce, a lokalny serwer dostaje tylko współrzędne wybranego miejsca. Do wyszukiwarki Nominatim trafia tylko adres wpisany na ekranie „Gdzie szukać?” albo podany w wiadomości.
 
 ## Jak wybierane są trzy lokale
 
@@ -185,7 +185,7 @@ Testy automatyczne nie wywołują modelu AI, więc nie zużywają limitu Groq an
 - `app/llm.py`: połączenie z Groq, definicje narzędzi, przełączanie na zapasowy model
 - `app/prompt.md`: prompt systemowy
 - `app/restaurants.py`: baza Lublina i ranking (`LUBLIN_ONLY = False` włącza OpenStreetMap poza Lublinem)
-- `app/templates.py`: stałe odpowiedzi bez modelu (rezerwacje, zamówienia, reklamacje, kontakt z człowiekiem, „czy to bot”, tematy spoza zakresu, brak danych o menu, dostawie i płatnościach)
+- `app/templates.py`: stałe odpowiedzi (rezerwacje, zamówienia, reklamacje, kontakt z człowiekiem, „czy to bot”; po decyzji modelu także tematy spoza zakresu i brak danych o menu, dostawie i płatnościach)
 - `app/config.py`: wczytanie klucza z pliku `.env`
 - `app/data/`: baza demonstracyjna i ręczne poprawki
 - `tools/build_lublin.py`: budowa bazy demonstracyjnej

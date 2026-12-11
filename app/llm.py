@@ -12,7 +12,8 @@ from .restaurants import search
 URL = "https://api.groq.com/openai/v1/chat/completions"
 PROMPT = (Path(__file__).parent / "prompt.md").read_text("utf-8")
 MODELS = os.environ.get("GROQ_MODELS", "openai/gpt-oss-120b,openai/gpt-oss-20b").split(",")
-DIETS = ["", "vegetarian", "vegan", "halal", "kosher", "gluten_free"]
+# Tylko diety z oznaczeniami w bazie Lublina; inne (np. halal) model pomija (FR_007).
+DIETS = ["", "vegetarian", "vegan", "gluten_free"]
 TOOL = {"type": "function", "function": {
     "name": "search_restaurants",
     "description": "Szuka restauracji w pobliżu rozmówcy.",
