@@ -1,18 +1,20 @@
 "use strict";
 // Wiedza o użytkowniku trzymana tylko w tej przeglądarce.
 const PROFILE_KEY = "asystent-profil";
-const FAVORITE_FIELDS = ["name", "cuisine", "address", "phone", "hours", "map_url"];
+const MAX_PLACES = 5;
+const FAVORITE_FIELDS =["name", "cuisine", "address", "phone", "hours", "map_url"];
 
 // Przepuszcza tylko poprawne wpisy, żeby zepsute dane nie wywróciły aplikacji.
 function cleanProfile(data) {
-  const clean = { favorites: [] };
+  const clean = { favorites: [], places: [] };
   if (!data || typeof data !== "object") return clean;
   if (typeof data.name === "string") clean.name = data.name.slice(0, 40);
-  const at = data.place;
-  if (at && Math.abs(at.lat) <= 90 && Math.abs(at.lon) <= 180 && typeof at.lat === "number"
-      && typeof at.lon === "number" && typeof at.label === "string") {
-    clean.place = { lat: at.lat, lon: at.lon, label: at.label };
-  }
+  // Dawniej było jedno miejsce w polu place; trafia jako pierwsze na listę.
+  const raw = [data.place, ...(Array.isArray(data.places) ? data.places : [])];
+  clean.places = raw.filter((at) => at && typeof at.lat === "number" && typeof at.lon === "number"
+      && Math.abs(at.lat) <= 90 && Math.abs(at.lon) <= 180 && typeof at.label === "string")
+    .map((at) => ({ lat: at.lat, lon: at.lon, label: at.label }))
+    .slice(0, MAX_PLACES);
   if (Array.isArray(data.favorites)) {
     clean.favorites = data.favorites.filter((f) => f
       && FAVORITE_FIELDS.every((key) => typeof f[key] === "string")

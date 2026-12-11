@@ -28,9 +28,9 @@
 
     <section id="consent" class="sheet">
       <h2>Zanim zaczniemy</h2>
-      <p>Żeby znaleźć lokale w pobliżu, aplikacja wyśle przybliżone położenie (do ok. 100 m) do serwerów map OpenStreetMap. Wpisany adres trafi do wyszukiwarki Nominatim.</p>
+      <p>Lokale pochodzą z bazy demonstracyjnej Lublina zapisanej w aplikacji. Współrzędne lokalizacji trafiają tylko do aplikacji na tym komputerze, nie do Groq ani do serwerów map. Adres wpisany przy ustawianiu lokalizacji albo podany w wiadomości trafi do wyszukiwarki adresów Nominatim (OpenStreetMap).</p>
       <p>Treść rozmowy przetwarza model AI w usłudze Groq. Nie podawaj w niej danych osobowych. Rozmowa nie jest zapisywana na tym komputerze.</p>
-      <p>Na tym komputerze zapisują się pobrane listy lokali, a w tej przeglądarce imię, lokalizacja i ulubione lokale. Można je zmienić i usunąć w zakładce „Wiedza o użytkowniku”. Imię nie jest nigdzie wysyłane. Przeglądarka pamięta też wybrany wygląd.</p>
+      <p>W tej przeglądarce zapisują się imię, lokalizacje (do 5) i ulubione lokale. Można je zmienić i usunąć w zakładce „Wiedza o użytkowniku”. Imię nie jest nigdzie wysyłane. Przeglądarka pamięta też wybrany wygląd.</p>
       <button id="agree" class="primary" type="button">Zgadzam się</button>
     </section>
 
@@ -48,6 +48,10 @@
 
     <section id="locate" class="sheet" hidden>
       <h2>Gdzie szukać?</h2>
+      <div id="saved-places" hidden>
+        <h3>Zapisane lokalizacje</h3>
+        <div id="saved-list" class="quick choose"></div>
+      </div>
       <button id="gps" class="primary" type="button">Użyj mojej lokalizacji</button>
       <form id="address">
         <label for="q">Albo wpisz adres lub miasto</label>
@@ -71,12 +75,10 @@
           </div>
           <p id="name-status" role="status"></p>
         </form>
-        <h3>Lokalizacja</h3>
-        <p id="profile-place"></p>
-        <div class="row">
-          <button id="place-change" class="secondary" type="button">Zmień</button>
-          <button id="place-remove" class="plain" type="button">Usuń</button>
-        </div>
+        <h3>Lokalizacje (najwyżej 5)</h3>
+        <p id="no-places">Brak zapisanych lokalizacji.</p>
+        <ul id="profile-places" class="places"></ul>
+        <button id="place-add" class="secondary" type="button">Dodaj lokalizację</button>
         <button id="forget" class="plain" type="button">Usuń moje dane</button>
       </div>
       <div class="saved">

@@ -12,10 +12,11 @@ TEMPLATES = [
     (WANT + r"(?:(?:zlozyc )?zamowienie|(?:zamowic|zamow)(?: mi)?(?: jedzenie| pizze| cos do jedzenia)?)",
      "Zamówień nie da się tu złożyć. Napisz, na jaką kuchnię masz ochotę, a pojawią się lokale w okolicy."),
     (WANT + r"(?:(?:po)?rozmawiac|(?:po)?gadac|kontakt|polacz mnie) z (?:obsluga|pracownikiem)",
-     "Przykro, że potrzebna jest pomoc. Reklamacje i kontakt z człowiekiem: pomoc@asystentkulinarny.pl."),
+     "Przykro, że potrzebna jest pomoc. Reklamacje i kontakt z człowiekiem: pomoc@asystentkulinarny.pl "
+     "(adres przykładowy)."),
 ]
 COMPLAINT = TEMPLATES[-1][1]
-BOT = "To program oparty na sztucznej inteligencji, nie człowiek. Kontakt z człowiekiem: pomoc@asystentkulinarny.pl."
+BOT = "To program oparty na sztucznej inteligencji, nie człowiek. Kontakt z człowiekiem: pomoc@asystentkulinarny.pl (adres przykładowy)."
 
 # Te sprawy mają stałą odpowiedź także w dłuższym zdaniu: opis problemu niczego w niej nie zmienia,
 # a model brał reklamację za temat spoza zakresu.
@@ -46,6 +47,14 @@ NO_RATINGS = "Tu nie ma ocen, więc lokale są ułożone według dopasowania i o
 # Temat spoza zakresu rozpoznaje model (narzędzie off_topic w llm.py), bo nie da się go wyliczyć.
 OFF_TOPIC = ("To asystent do wyboru restauracji, więc w tym temacie nie da się pomóc. "
              "Napisz, na jaką kuchnię masz ochotę, a pojawią się lokale w okolicy.")
+# Kolejne obce pytania pod rząd dostają inną odpowiedź, od trzeciego kontakt z obsługą.
+OFF_TOPIC_AGAIN = ("Przypomnienie: ta rozmowa dotyczy tylko jedzenia na mieście. Wpisz np. „pizza”, „coś taniego” "
+                   "albo „co jest otwarte”, a pojawią się trzy lokale w pobliżu.")
+SUPPORT = ("Z tą sprawą ten asystent nie pomoże. Kontakt z człowiekiem: pomoc@asystentkulinarny.pl "
+           "(adres przykładowy). Jeśli chcesz znaleźć lokal, napisz, na co masz ochotę.")
+OFF_TOPIC_STEPS = (OFF_TOPIC, OFF_TOPIC_AGAIN, SUPPORT)
+OUTSIDE_LUBLIN = ("Na razie baza obejmuje tylko lokale z Lublina, więc w tym miejscu nie ma czego pokazać. "
+                  "Ustaw lokalizację w Lublinie albo podaj adres w Lublinie, np. „Plac Litewski, Lublin”.")
 
 PLAIN = str.maketrans("ąćęłńóśźż", "acelnoszz")
 
@@ -60,11 +69,19 @@ def match(text):
             or next((reply for pattern, reply in ANYWHERE if re.search(pattern, words)), None))
 
 
-def off_topic(text):
-    """Odpowiedź, gdy model uznał wiadomość za obcą: brak danych, pytanie o kuchnię albo stały tekst."""
+def off_topic(text, history=()):
+    """Odpowiedź, gdy model uznał wiadomość za obcą: brak danych, pytanie o kuchnię albo stały tekst.
+    Stały tekst zależy od tego, ile poprzednich odpowiedzi pod rząd też było odmową."""
     words = _words(text)
-    return (next((reply for pattern, reply in NO_DATA if re.search(pattern, words)), None)
-            or (ASK_CUISINE if re.search(FOOD_REQUEST, words) else OFF_TOPIC))
+    ready = next((reply for pattern, reply in NO_DATA if re.search(pattern, words)), None)
+    if ready or re.search(FOOD_REQUEST, words):
+        return ready or ASK_CUISINE
+    streak = 0
+    for message in reversed([m for m in history if m["role"] == "assistant"]):
+        if message["content"] not in OFF_TOPIC_STEPS:
+            break
+        streak += 1
+    return OFF_TOPIC_STEPS[min(streak, len(OFF_TOPIC_STEPS) - 1)]
 
 
 def about_ratings(reply, question, demo):

@@ -28,6 +28,9 @@ TOOL = {"type": "function", "function": {
         "max_price": {"type": "integer", "description":
                       "Najwyższa średnia cena na osobę w zł, gdy ma być tanio lub padła kwota. Bez tego 0."},
         "promo_only": {"type": "boolean", "description": "true, gdy pytanie dotyczy promocji lub zniżek."},
+        "near": {"type": "string", "description":
+                 "Adres, ulica, dzielnica lub miasto, gdy rozmówca w tej wiadomości podaje, gdzie szukać. "
+                 "W mianowniku i z miastem, np. „aleja Witosa, Lublin”. Puste, gdy chodzi o jego okolicę."},
     }}}}
 
 
@@ -42,6 +45,11 @@ OFF_TOPIC_TOOL = {"type": "function", "function": {
 
 # Dieta, cena, promocja albo „najbliższe”: model mimo promptu czasem dopytywał wtedy o kuchnię.
 SEARCH_HINT = re.compile(r"\b(?:bezglut|gluten|wegetar|wegan|vegan|halal|koszer|tani|promocj|znizk|najbliz|\d+ ?zl\b)")
+# Wiadomość o lokalach z podanym miejscem („przy alei Witosa”); model odpowiadał wtedy prośbą o lokalizację.
+ASKS_PLACES = re.compile(r"\b(?:restaurac|lokal|knajp|bar(?:y|ze|ach)?\b|pizzer|jedzeni|zjesc|obiad|kolacj|sniadani)")
+# Tylko słowa wskazujące konkretne miejsce: „w okolicy” czy „obok” to zwykły głód, a wtedy pytamy o kuchnię (FR_013).
+NAMES_PLACE = re.compile(r"\b(?:przy|ul|ulic\w*|al|ale[ij]\w*|plac(?:u|em)?|osiedl\w*)\b")
+NEW_SEARCH = re.compile(r"\b(?:pokaz|znajdz|wyszukaj|poszukaj|polec|najbliz)")
 FORCE_SEARCH = {"type": "function", "function": {"name": "search_restaurants"}}
 
 
@@ -55,9 +63,15 @@ def _wants_search(text):
 def _skipped_search(reply, question, shown):
     """Model odpisał tekstem, choć powinien szukać: dopytał o kuchnię mimo podanych warunków albo
     przy pytaniu o oceny jakiejś kuchni odpowiedział bez wyników wyszukiwania."""
+    words = templates._words(question)
+    if ASKS_PLACES.search(words) and NAMES_PLACE.search(words):
+        return True
     if not _wants_search(question):
         return False
     if "na jaka kuchnie" in templates._words(reply or ""):
+        return True
+    # Prośba o nowe wyniki: model streszczał wtedy stare karty tekstem i nowych kart nie było.
+    if NEW_SEARCH.search(templates._words(question)):
         return True
     return not shown and bool(re.search(templates.ASKS_RATING, templates._words(question)))
 
@@ -112,6 +126,8 @@ def _arguments(raw):
     # Groq nie pilnuje enuma; nieznana dieta dałaby pusty wynik, więc ją pomijamy.
     if data.get("diet") in DIETS[1:]:
         args["diet"] = data["diet"]
+    if isinstance(data.get("near"), str) and data["near"].strip():
+        args["near"] = data["near"].strip()[:100]
     args["open_now"] = data.get("open_now") is True
     args["promo_only"] = data.get("promo_only") is True
     price = data.get("max_price")
@@ -146,21 +162,22 @@ def _exchange(call, result):
     ]
 
 
-def chat(history, location, shown=None):
+def chat(history, location, shown=None, choose_place=False):
     used = []  # modele, które odpowiedziały; zapasowy pokazujemy w rozmowie
-    out = _answer(history, location, shown, used)
+    out = _answer(history, location, shown, used, choose_place)
     backup = next((m for m in used if m != MODELS[0].strip()), None)
     if backup:
         out["backup_model"] = backup
     return out
 
 
-def _answer(history, location, shown, used):
+def _answer(history, location, shown, used, choose_place=False):
     question = history[-1]["content"]
     ready = templates.match(question)
     if ready:
         return {"reply": ready, "restaurants": []}
-    state = "znana" if location else "NIEZNANA, poproś o jej ustawienie przyciskiem u góry ekranu"
+    state = "znana" if location else ("NIEZNANA, poproś o jej ustawienie przyciskiem u góry ekranu, "
+                                      "chyba że rozmówca sam podał adres lub miejsce")
     messages = [{"role": "system", "content": f"{PROMPT}\nLokalizacja rozmówcy: {state}."}, *history[-6:]]
     if shown:
         # Bez danych z kart model zmyślał odpowiedzi na dopytania typu „a ta druga?”.
@@ -176,11 +193,23 @@ def _answer(history, location, shown, used):
     if name == "off_topic" or "off_topic" in (first.get("content") or ""):
         # Pytania o menu, dostawę i płatności są w zakresie, tylko danych o nich nie ma; prośba o lokal
         # z próbą zmiany roli dostaje pytanie o kuchnię.
-        return {"reply": templates.off_topic(question), "restaurants": []}
+        return {"reply": templates.off_topic(question, history), "restaurants": []}
     if name is None and _skipped_search(first.get("content"), question, shown):
         forced = complete(messages, used, tools=[TOOL], tool_choice=FORCE_SEARCH)
         call = (forced.get("tool_calls") or [None])[0] or call
         name = call["function"].get("name") if call else None
+    args = _arguments(call["function"].get("arguments")) if name == "search_restaurants" else {}
+    near = args.pop("near", None)
+    if near:
+        # Miejsce podane w wiadomości wygrywa z zapisanymi lokalizacjami.
+        found = restaurants.geocode(near)
+        if not found:
+            return {"reply": f"Nie udało się znaleźć miejsca „{near}”. Napisz adres z miastem, np. „ulica Narutowicza, Lublin”.",
+                    "restaurants": []}
+        location, choose_place = (found["lat"], found["lon"]), False
+    if name == "search_restaurants" and choose_place:
+        # Nazwy miejsc zna tylko przeglądarka, więc to ona pokaże przyciski z nimi.
+        return {"reply": "Od której z zapisanych lokalizacji szukać?", "restaurants": [], "choose_place": True}
     if name == "search_restaurants" and not location:
         return {"reply": "Najpierw ustaw lokalizację przyciskiem u góry ekranu, a potem napisz, na co masz ochotę.",
                 "restaurants": []}
@@ -190,9 +219,11 @@ def _answer(history, location, shown, used):
             reply = templates.about_ratings(reply, question, demo)
         return {"reply": reply, "restaurants": []}
 
-    result = search(*location, **_arguments(call["function"].get("arguments")))
+    result = search(*location, **args)
+    if result.get("outside"):
+        return {"reply": templates.OUTSIDE_LUBLIN, "restaurants": []}
     hidden = ("map_url", "google_url", "website", "facebook", "match")  # linki są na kartach
-    slim = {**result, "note": _note(result["demo_data"]),
+    slim = {**result, "note": _note(result["demo_data"]) + (f" Odległości liczone od: {found['label']}." if near else ""),
             "restaurants": [{k: v for k, v in r.items() if k not in hidden} for r in result["restaurants"]]}
     messages += _exchange(call, slim)
     try:
@@ -200,4 +231,7 @@ def _answer(history, location, shown, used):
     except LLMError:
         reply = None  # lokale już są, więc pokazujemy je mimo błędu modelu
     reply = templates.about_ratings(reply or _fallback(result), question, result["demo_data"])
-    return {"reply": reply, "restaurants": result["restaurants"]}
+    out = {"reply": reply, "restaurants": result["restaurants"]}
+    if near:
+        out["near"] = found["label"]  # karty liczą odległość od tego miejsca, nie od zapisanej lokalizacji
+    return out

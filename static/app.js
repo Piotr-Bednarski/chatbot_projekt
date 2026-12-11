@@ -1,11 +1,13 @@
 "use strict";
 const $ = (id) => document.getElementById(id);
-const HELLO = "Tu Asystent Kulinarny, program oparty na AI. Napisz, na co masz ochotę, a pojawią się trzy lokale w okolicy. Dla Lublina są też przykładowe oceny, ceny i promocje. Rezerwacji, zamówień i reklamacji tu nie załatwisz, a menu jeszcze nie ma.";
+const HELLO = "Tu Asystent Kulinarny, program oparty na AI. Baza obejmuje lokale z Lublina: napisz, na co masz ochotę, a pojawią się trzy lokale w okolicy, z przykładowymi ocenami, cenami i promocjami. Rezerwacji, zamówień i reklamacji tu nie załatwisz, a menu jeszcze nie ma.";
 const VIEWS = ["consent", "who", "locate", "chat", "profile"];
 const history = [];
 let profile = loadProfile();
+// Wybrane miejsce z profile.places, tylko na tę rozmowę. Przy kilku zapisanych chatbot pyta, od którego szukać.
+let place = startPlace();
 // Do serwera idą tylko współrzędne, bez etykiety i imienia.
-let place = profile.place ? { lat: profile.place.lat, lon: profile.place.lon } : null;
+const coords = (p) => (p ? { lat: p.lat, lon: p.lon } : null);
 let back = "chat";
 let busy = false;
 let shown = []; // lokale z ostatnich kart, żeby model znał je przy dopytaniach
@@ -17,10 +19,16 @@ function el(tag, className, text) {
   return node;
 }
 
-function add(node) {
+function add(node, follow = true) {
   $("log").append(node);
-  node.scrollIntoView({ block: "nearest" });
+  if (follow) node.scrollIntoView({ block: "nearest" });
   return node;
+}
+
+// Jak w zwykłych czatach: początek odpowiedzi na górze okna, czyta się od pierwszego słowa.
+function toTop(node) {
+  const log = $("log");
+  log.scrollTop += node.getBoundingClientRect().top - log.getBoundingClientRect().top - 12;
 }
 
 function show(id) {
@@ -36,6 +44,10 @@ function show(id) {
   }
 }
 
+function startPlace() {
+  return profile.places.length === 1 ? profile.places[0] : null;
+}
+
 function persist() {
   $("storage-warning").hidden = saveProfile(profile);
 }
@@ -43,10 +55,11 @@ function persist() {
 // Napis na tablicy kierunkowej; przewija się tylko, gdy miejsce faktycznie się zmienia.
 function renderPlace() {
   const board = $("place");
-  const label = profile.place?.label ?? "";
+  const label = place?.label ?? "";
   const changed = board.dataset.label !== undefined && board.dataset.label !== label;
   board.dataset.label = label;
-  const dest = el("span", changed ? "dest flip" : "dest", label || "Ustaw lokalizację");
+  const empty = profile.places.length > 1 ? "Wybierz lokalizację" : "Ustaw lokalizację";
+  const dest = el("span", changed ? "dest flip" : "dest", label || empty);
   board.replaceChildren(dest, ...(label ? [" ", el("span", "change", "zmień")] : []));
 }
 
@@ -79,8 +92,17 @@ function toggleFavorite(r) {
 function renderProfile() {
   $("profile-name").value = profile.name ?? "";
   $("name-status").textContent = "";
-  $("profile-place").textContent = profile.place ? profile.place.label : "Nie ustawiono.";
-  $("place-remove").hidden = !profile.place;
+  $("no-places").hidden = profile.places.length > 0;
+  $("profile-places").replaceChildren(...profile.places.map((p) => {
+    const li = el("li", "", p.label);
+    const remove = el("button", "plain", "Usuń");
+    remove.type = "button";
+    remove.setAttribute("aria-label", `Usuń: ${p.label}`);
+    remove.onclick = () => removePlace(p);
+    li.append(" ", remove);
+    return li;
+  }));
+  $("place-add").hidden = profile.places.length >= MAX_PLACES;
   renderFavorites();
 }
 
@@ -183,27 +205,35 @@ function type(text) {
   const node = el("div", "msg bot");
   if (still.matches) {
     node.textContent = text;
-    add(node);
-    return Promise.resolve();
+    add(node, false);
+    toTop(node);
+    return Promise.resolve(node);
   }
   const shown = el("span");
   shown.setAttribute("aria-hidden", "true");
   node.append(el("span", "sr", text), shown);
-  add(node);
+  add(node, false);
+  toTop(node);
   const chars = Array.from(text);
   const ms = Math.min(20, 3000 / chars.length);
   return new Promise((done) => {
     const start = performance.now();
     let skip = false;
     node.onclick = () => { skip = true; };
+    const log = $("log");
+    let last = log.scrollTop;
     const step = (now) => {
       const count = skip ? chars.length : Math.min(chars.length, Math.ceil((now - start) / ms));
-      const log = $("log");
-      const atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
       shown.textContent = chars.slice(0, Math.max(0, count)).join("");
-      if (atEnd) log.scrollTop = log.scrollHeight;
+      // Zjeżdża razem z tekstem, aż początek odpowiedzi dojdzie do góry. Przewinięcie ręką w górę wyłącza to.
+      if (log.scrollTop >= last - 2) {
+        toTop(node);
+        last = log.scrollTop;
+      } else {
+        node.dataset.free = ""; // użytkownik przewinął sam, więc karty już go nie przesuną
+      }
       if (count < chars.length) requestAnimationFrame(step);
-      else done();
+      else done(node);
     };
     requestAnimationFrame(step);
   });
@@ -211,32 +241,43 @@ function type(text) {
 
 async function say(text) {
   if (busy) return;
+  add(el("div", "msg me", text));
+  history.push({ role: "user", content: text });
+  await ask(text);
+}
+
+// Wysyła rozmowę z ostatnim pytaniem już w history; przy wielu miejscach może wrócić z pytaniem „od którego?”.
+async function ask(text) {
   busy = true;
   $("send").disabled = true;
   for (const b of $("quick").children) b.disabled = true;
-  add(el("div", "msg me", text));
-  history.push({ role: "user", content: text });
   const typing = add(el("div", "msg bot typing", "Chatbot pisze…"));
   const at = place;
   try {
     const data = await api("/api/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ messages: history.slice(-6), location: at, shown }),
+      body: JSON.stringify({
+        messages: history.slice(-6), location: coords(at), shown,
+        choose_place: !at && profile.places.length > 1,
+      }),
     });
     // Wyniki dla miejsca zmienionego w trakcie czekania są już nieaktualne.
     if (data.restaurants.length && at === place) shown = data.restaurants;
     history.push({ role: "assistant", content: data.reply.slice(0, 2000) });
     typing.remove();
-    await type(data.reply);
+    const reply = await type(data.reply);
     if (data.backup_model) {
-      add(el("div", "msg model-note", `Tę odpowiedź napisał model zapasowy (${data.backup_model}), bo główny model był chwilowo niedostępny.`));
+      add(el("div", "msg model-note", `Tę odpowiedź napisał model zapasowy (${data.backup_model}), bo główny model był chwilowo niedostępny.`), false);
     }
+    if (data.near) add(el("div", "msg model-note", `Szukano w okolicy: ${data.near}.`), false);
     if (data.restaurants.length) {
       const list = el("ol", "route");
       list.append(...data.restaurants.map(stop));
-      add(list);
+      add(list, false);
     }
+    if (data.choose_place) add(placeChooser(text), false);
+    if (!("free" in reply.dataset)) toTop(reply); // pokazuje też karty pod krótką odpowiedzią, ale bez ucinania jej początku
   } catch (error) {
     history.pop();
     if (!$("text").value) $("text").value = text;
@@ -249,26 +290,84 @@ async function say(text) {
   }
 }
 
+// Przyciski z zapisanymi miejscami pod pytaniem „od której lokalizacji?”.
+function placeChooser(text) {
+  const row = el("div", "quick choose");
+  for (const p of profile.places) {
+    const button = el("button", "", p.label);
+    button.type = "button";
+    button.onclick = () => {
+      if (busy || !profile.places.includes(p)) return;
+      row.remove();
+      pickPlace(p);
+      add(el("div", "msg me", p.label));
+      history.pop(); // pytanie „od której?” nie jest potrzebne modelowi
+      ask(text);
+    };
+    row.append(button);
+  }
+  return row;
+}
+
+function pickPlace(p) {
+  if (p !== place) shown = []; // odległości liczone od poprzedniego miejsca
+  place = p;
+  renderPlace();
+}
+
+function removePlace(p) {
+  profile.places = profile.places.filter((x) => x !== p);
+  if (place === p) {
+    place = null;
+    shown = [];
+  }
+  if (!place) place = startPlace();
+  persist();
+  renderPlace();
+  renderProfile();
+}
+
+function renderSavedPlaces() {
+  $("saved-places").hidden = profile.places.length === 0;
+  $("saved-list").replaceChildren(...profile.places.map((p) => {
+    const button = el("button", "", p.label);
+    button.type = "button";
+    button.setAttribute("aria-pressed", p === place);
+    button.onclick = () => {
+      pickPlace(p);
+      show(back);
+    };
+    return button;
+  }));
+}
+
 function openLocate(from) {
   back = from;
   $("locate-status").textContent = "";
+  renderSavedPlaces();
   show("locate");
 }
 
 function setPlace(lat, lon, label) {
   const round = (n) => Math.round(n * 1e4) / 1e4; // ok. 10 m
-  place = { lat: round(lat), lon: round(lon) };
-  shown = []; // odległości liczone od poprzedniego miejsca
-  profile.place = { ...place, label };
+  const at = { lat: round(lat), lon: round(lon), label };
+  // To samo miejsce (ok. 20 m) zastępuje stary wpis zamiast dublować go na liście.
+  const index = profile.places.findIndex((p) => Math.abs(p.lat - at.lat) < 2e-4 && Math.abs(p.lon - at.lon) < 2e-4);
+  if (index < 0 && profile.places.length >= MAX_PLACES) {
+    $("locate-status").textContent = `Można zapisać najwyżej ${MAX_PLACES} lokalizacji. Usuń którąś w zakładce „Wiedza o użytkowniku”.`;
+    return;
+  }
+  if (index >= 0) profile.places[index] = at;
+  else profile.places.push(at);
   persist();
-  renderPlace();
+  pickPlace(at);
   $("locate-status").textContent = "";
   show(back);
 }
 
 function enter() {
   add(el("div", "msg bot", `Cześć${profile.name ? `, ${profile.name}` : ""}! ${HELLO}`));
-  if (place) show("chat");
+  if (place || profile.places.length > 1) show("chat");
   else openLocate("chat");
 }
 
@@ -300,17 +399,9 @@ $("name-form").onsubmit = (event) => {
   $("profile-name").value = profile.name;
   $("name-status").textContent = "Zapisano.";
 };
-$("place-change").onclick = () => openLocate("profile");
-$("place-remove").onclick = () => {
-  delete profile.place;
-  place = null;
-  shown = [];
-  persist();
-  renderPlace();
-  renderProfile();
-};
+$("place-add").onclick = () => openLocate("profile");
 $("forget").onclick = () => {
-  if (!confirm("Usunąć imię, lokalizację i ulubione lokale?")) return;
+  if (!confirm("Usunąć imię, zapisane lokalizacje i ulubione lokale?")) return;
   if (clearProfile()) location.reload();
   else $("storage-warning").hidden = false;
 };
@@ -319,12 +410,10 @@ $("skip").onclick = () => show(back);
 window.onstorage = (event) => {
   if (event.key !== PROFILE_KEY && event.key !== null) return;
   profile = loadProfile();
-  const next = profile.place ? { lat: profile.place.lat, lon: profile.place.lon } : null;
   // Zmiana ulubionych w drugiej karcie nie rusza miejsca ani pokazanych lokali.
-  if (next?.lat !== place?.lat || next?.lon !== place?.lon) {
-    place = next;
-    shown = [];
-  }
+  const next = profile.places.find((p) => p.lat === place?.lat && p.lon === place?.lon) ?? startPlace();
+  if (next?.lat !== place?.lat || next?.lon !== place?.lon) shown = [];
+  place = next;
   renderPlace();
   refreshFavorites();
   if (!$("profile").hidden) renderProfile();

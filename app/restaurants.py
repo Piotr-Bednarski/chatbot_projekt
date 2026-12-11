@@ -17,6 +17,8 @@ CACHE_DIR = DATA_DIR / "cache"
 LUBLIN_FILE = Path(__file__).parent / "data" / "lublin.json"
 MANUAL_FILE = LUBLIN_FILE.with_name("lublin_reczne.json")
 LUBLIN_BOUNDS = (51.13, 51.30, 22.45, 22.68)  # szerokość od-do, długość od-do
+# Chatbot działa tylko na bazie demonstracyjnej. False włącza z powrotem OpenStreetMap poza Lublinem.
+LUBLIN_ONLY = True
 DEMO_KINDS = {"rating": (int, float), "ratings_count": int, "opinions": list, "price": int, "promo": str,
               "gluten_free": bool}
 GOOD_RATING = 4.0
@@ -261,6 +263,8 @@ def search(lat, lon, cuisine="", name="", diet="", open_now=False, max_price=0, 
     now = now or datetime.now()
     cuisine, name = cuisine_tag(cuisine), name.lower().strip()
     local = local_places(lat, lon)
+    if local is None and LUBLIN_ONLY:
+        return {"exact_match": False, "demo_data": False, "restaurants": [], "outside": True}
     places = []
     # Plik obejmuje całe miasto, więc można szukać dalej niż przez serwer map.
     for radius in (2000, 5000) if local is None else (2000, 5000, 20000):

@@ -2,7 +2,7 @@
 
 Chatbot polecający restauracje w okolicy. Na każde pytanie pokazuje trzy lokale: dwa polecane i jeden słabszy, z podanym powodem.
 
-Działa w przeglądarce na Twoim komputerze. Odpowiedzi pisze model AI w usłudze Groq, a lokale pochodzą z bazy demonstracyjnej Lublina albo, poza Lublinem, z OpenStreetMap.
+Działa w przeglądarce na Twoim komputerze. Odpowiedzi pisze model AI w usłudze Groq, a lokale pochodzą wyłącznie z bazy demonstracyjnej Lublina.
 
 ## W skrócie
 
@@ -87,12 +87,13 @@ Opcjonalnie w tym samym pliku można zmienić listę modeli (`GROQ_MODELS`, opis
 ## Pierwsza rozmowa
 
 1. Zaakceptuj ekran zgody i podaj imię (zostaje w przeglądarce).
-2. Ustaw lokalizację: wpisz adres albo kliknij „Użyj mojej lokalizacji”. **Żeby zobaczyć bazę demonstracyjną, podaj adres w Lublinie**, np. `Plac Litewski, Lublin`. Poza Lublinem lokale pobierają się na żywo z OpenStreetMap, bez ocen, cen i promocji.
+2. Ustaw lokalizację: wpisz adres albo kliknij „Użyj mojej lokalizacji”. **Żeby zobaczyć bazę demonstracyjną, podaj adres w Lublinie**, np. `Plac Litewski, Lublin`. Poza Lublinem chatbot odpowiada, że ma tylko bazę Lublina, i nie pokazuje lokali. W zakładce „Wiedza o użytkowniku” można zapisać do 5 lokalizacji (np. dom i praca). Przy kilku zapisanych chatbot przy pierwszym wyszukiwaniu w rozmowie pyta, od której szukać, i pamięta wybór do odświeżenia strony; zmienisz go przyciskiem z nazwą miejsca u góry ekranu.
 3. Przykładowe pytania:
    - „Polecisz coś z kuchni gruzińskiej?”
    - „Gdzie zjem tanio, do 30 zł?”
    - „Szukam czegoś bezglutenowego”
    - „Jakie są promocje w okolicy?”
+   - „Najlepsze restauracje przy alei Witosa w Lublinie” (szuka przy adresie z wiadomości, nie przy zapisanej lokalizacji)
    - „Chcę zarezerwować stolik” (stała odpowiedź, bez modelu)
    - „Jaka jutro pogoda?” (temat spoza zakresu)
 
@@ -100,8 +101,8 @@ Opcjonalnie w tym samym pliku można zmienić listę modeli (`GROQ_MODELS`, opis
 
 Model ma dwa narzędzia (function calling), oba tylko do odczytu:
 
-- **`search_restaurants`** wyszukuje lokale w pobliżu ustawionej lokalizacji: w bazie Lublina albo w OpenStreetMap. Parametry: kuchnia, nazwa lokalu, dieta, „otwarte teraz”, cena maksymalna, tylko promocje. Wynik to trzy karty lokali.
-- **`off_topic`** oznacza pytanie spoza tematu restauracji. Aplikacja odpowiada wtedy stałym tekstem.
+- **`search_restaurants`** wyszukuje lokale w bazie Lublina w pobliżu ustawionej lokalizacji albo adresu podanego w wiadomości. Parametry: kuchnia, nazwa lokalu, dieta, „otwarte teraz”, cena maksymalna, tylko promocje oraz miejsce podane w wiadomości (adres zamieniany na współrzędne przez Nominatim). Wynik to trzy karty lokali.
+- **`off_topic`** oznacza pytanie spoza tematu restauracji. Aplikacja odpowiada wtedy stałym tekstem, innym przy kolejnych takich pytaniach pod rząd: najpierw mówi, do czego służy, potem przypomina to innymi słowami, a od trzeciego razu podaje adres kontaktowy (`pomoc@asystentkulinarny.pl`, adres przykładowy, ten sam co przy reklamacjach). Normalne pytanie zeruje licznik.
 
 Chatbot **niczego nie zapisuje ani nie wysyła**: nie robi rezerwacji, nie składa zamówień, nie wysyła maili. Na prośby o rezerwację, zamówienie, reklamację, kontakt z człowiekiem albo pytanie „czy jesteś botem” odpowiada stałym tekstem z `app/templates.py`, bez udziału modelu.
 
@@ -159,13 +160,13 @@ Przebudowa bazy od zera (kilka minut, nadpisuje `lublin.json`):
 | „Brak klucza GROQ_API_KEY” | Klucz nie jest wpisany w plik z sekcji [Klucz API](#klucz-api) (nie w `.env` w folderze projektu). Wklej go po `GROQ_API_KEY=` bez spacji i cudzysłowów, uruchom ponownie. |
 | „Klucz GROQ_API_KEY jest nieprawidłowy” | Skopiuj klucz jeszcze raz z https://console.groq.com/keys albo utwórz nowy. |
 | „Darmowy limit zapytań został chwilowo wyczerpany” | Odczekaj minutę i spróbuj ponownie. |
-| Karty lokali bez ocen, cen i promocji | Lokalizacja jest poza Lublinem. Ustaw adres w Lublinie, np. `Plac Litewski, Lublin`. |
+| „Na razie baza obejmuje tylko lokale z Lublina” | Lokalizacja jest poza Lublinem. Ustaw adres w Lublinie, np. `Plac Litewski, Lublin`. |
 | Windows: `'python' is not recognized…` | Zainstaluj Pythona ponownie z zaznaczonym „Add python.exe to PATH”. |
 | Port 8000 jest zajęty | Zamknij inne okno z uruchomioną aplikacją. Na macOS/Linuksie możesz zmienić `--port 8000` na `--port 8001` i otworzyć http://localhost:8001. |
 
 ## Prywatność
 
-Imię, lokalizacja i ulubione lokale zapisują się w przeglądarce (`localStorage`). Widać je i można je usunąć w zakładce „Wiedza o użytkowniku”. Imię nie jest wysyłane do serwera ani do modelu. Położenie trafia do OpenStreetMap zaokrąglone do ok. 100 m. Pobrane listy lokali spoza Lublina zapisują się w folderze z kluczem.
+Imię, zapisane lokalizacje (do 5) i ulubione lokale zapisują się w przeglądarce (`localStorage`). Widać je i można je usunąć w zakładce „Wiedza o użytkowniku”. Imię nie jest wysyłane do serwera ani do modelu. Nazwy zapisanych miejsc zostają w przeglądarce, a lokalny serwer dostaje tylko współrzędne wybranego miejsca. Do wyszukiwarki Nominatim trafia tylko adres wpisany na ekranie „Gdzie szukać?” albo podany w wiadomości.
 
 ## Jak wybierane są trzy lokale
 
@@ -183,7 +184,7 @@ Testy automatyczne nie wywołują modelu AI, więc nie zużywają limitu Groq an
 - `app/main.py`: API (FastAPI)
 - `app/llm.py`: połączenie z Groq, definicje narzędzi, przełączanie na zapasowy model
 - `app/prompt.md`: prompt systemowy
-- `app/restaurants.py`: baza Lublina, OpenStreetMap i ranking
+- `app/restaurants.py`: baza Lublina i ranking (`LUBLIN_ONLY = False` włącza OpenStreetMap poza Lublinem)
 - `app/templates.py`: stałe odpowiedzi bez modelu (rezerwacje, zamówienia, reklamacje, kontakt z człowiekiem, „czy to bot”, tematy spoza zakresu, brak danych o menu, dostawie i płatnościach)
 - `app/config.py`: wczytanie klucza z pliku `.env`
 - `app/data/`: baza demonstracyjna i ręczne poprawki

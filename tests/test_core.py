@@ -11,6 +11,12 @@ HERE = (52.23, 21.01)
 NOW = datetime(2026, 11, 30, 13, 0)
 
 
+@pytest.fixture(autouse=True)
+def osm_outside_lublin(monkeypatch):
+    # Większość testów sprawdza ścieżkę OpenStreetMap w Warszawie (HERE), wyłączoną w aplikacji.
+    monkeypatch.setattr(r, "LUBLIN_ONLY", False)
+
+
 def el(i, name, metres, **tags):
     tags = {k.replace("__", ":"): v for k, v in tags.items()}
     return {"type": "node", "id": i, "lat": HERE[0] + metres / 111195, "lon": HERE[1],
@@ -179,7 +185,14 @@ def test_skipped_search_is_forced(monkeypatch, osm, question, reply):
     assert sent[1]["tool_choice"] == llm.FORCE_SEARCH and out["restaurants"][0]["name"] == "Pizzeria Roma"
 
 
-@pytest.mark.parametrize("question", ["jestem głodny", "glodny jestem, cos otwartego teraz"])
+def test_new_search_is_forced_even_with_cards_shown(monkeypatch, osm):
+    osm([el(1, "Pizzeria Roma", 10)])
+    sent = groq(monkeypatch, (200, {"content": "Casa Mia, Metro, Bar Sajgon."}), (200, CALL), (200, {"content": "Roma."}))
+    out = llm.chat([{"role": "user", "content": "pokaż najbliższe restauracje"}], HERE, [{"name": "Metro", "price": 43}])
+    assert sent[1]["tool_choice"] == llm.FORCE_SEARCH and out["restaurants"][0]["name"] == "Pizzeria Roma"
+
+
+@pytest.mark.parametrize("question", ["jestem głodny", "glodny jestem, cos otwartego teraz", "co by tu zjeść w okolicy", "głodny jestem, coś do jedzenia obok"])
 def test_hunger_question_is_not_forced(monkeypatch, question):
     sent = groq(monkeypatch, (200, {"content": "Na jaką kuchnię masz dziś ochotę?"}))
     assert llm.chat([{"role": "user", "content": question}], HERE)["restaurants"] == [] and len(sent) == 1
@@ -225,6 +238,21 @@ def test_search_call_without_location_searches_nothing(monkeypatch):
     monkeypatch.setattr(llm, "search", lambda *a, **k: pytest.fail("nie ma gdzie szukać"))
     out = llm.chat([{"role": "user", "content": "pizza"}], None)
     assert "lokalizację" in out["reply"] and out["restaurants"] == [] and len(sent) == 1
+
+
+def test_many_places_ask_which_one_before_searching(monkeypatch):
+    groq(monkeypatch, (200, tool_call("search_restaurants")))
+    monkeypatch.setattr(llm, "search", lambda *a, **k: pytest.fail("najpierw wybór miejsca"))
+    out = llm.chat([{"role": "user", "content": "pokaż najbliższe restauracje"}], None, [], True)
+    assert out["choose_place"] and out["restaurants"] == [] and "lokalizacji" in out["reply"]
+
+
+def test_api_passes_choose_place(monkeypatch):
+    got = []
+    monkeypatch.setattr(llm, "chat", lambda *a: got.append(a) or {"reply": "ok", "restaurants": []})
+    one = {"role": "user", "content": "pizza"}
+    assert TestClient(main.app).post("/api/chat", json={"messages": [one], "choose_place": True}).status_code == 200
+    assert got[0][3] is True
 
 
 def test_shown_places_go_before_last_question(monkeypatch):
@@ -460,3 +488,73 @@ def test_lublin_search_is_fast():
         r.search(*CENTER, **ask)
         times.append(time.perf_counter() - start)
     assert max(times) <= 0.5
+
+
+def test_page_files_are_revalidated():
+    assert TestClient(main.app).get("/profile.js").headers["cache-control"] == "no-cache"
+
+
+def test_off_topic_in_a_row_changes_reply(monkeypatch):
+    talk, replies = [], []
+    for _ in range(4):
+        groq(monkeypatch, (200, tool_call("off_topic")))
+        talk.append({"role": "user", "content": "jaka pogoda?"})
+        replies.append(llm.chat(talk, HERE)["reply"])
+        talk.append({"role": "assistant", "content": replies[-1]})
+    assert replies[:3] == list(templates.OFF_TOPIC_STEPS) and replies[3] == templates.SUPPORT
+    assert "@" in templates.SUPPORT
+
+
+def test_off_topic_streak_resets_after_normal_reply():
+    talk = [{"role": "assistant", "content": templates.OFF_TOPIC},
+            {"role": "user", "content": "pizza"}, {"role": "assistant", "content": "Oto lokale."}]
+    assert templates.off_topic("jaka pogoda?", talk) == templates.OFF_TOPIC
+
+
+NEAR_CALL = {"tool_calls": [{"id": "1", "type": "function", "function": {
+    "name": "search_restaurants", "arguments": '{"near":"aleja Witosa, Lublin"}'}}]}
+WITOSA = {"lat": 51.21, "lon": 22.6, "label": "Aleja Witosa, Lublin"}
+
+
+@pytest.mark.parametrize("location, choose_place", [(None, False), (HERE, False), (None, True)])
+def test_place_named_in_message_is_searched_there(monkeypatch, location, choose_place):
+    groq(monkeypatch, (200, NEAR_CALL), (200, {"content": "Są trzy."}))
+    monkeypatch.setattr(llm.restaurants, "geocode", lambda q: WITOSA)
+    at = []
+    monkeypatch.setattr(llm, "search", lambda lat, lon, **k: at.append((lat, lon, k)) or
+                        {"restaurants": [{"name": "Bar"}], "exact_match": True, "demo_data": False})
+    question = [{"role": "user", "content": "najlepsze restauracje przy alei Wincentego Witosa w Lublinie"}]
+    out = llm.chat(question, location, [], choose_place)
+    assert at == [(51.21, 22.6, {"open_now": False, "promo_only": False})] and out["near"] == WITOSA["label"]
+
+
+def test_unknown_named_place_says_so(monkeypatch):
+    groq(monkeypatch, (200, NEAR_CALL))
+    monkeypatch.setattr(llm.restaurants, "geocode", lambda q: None)
+    monkeypatch.setattr(llm, "search", lambda *a, **k: pytest.fail("nie ma gdzie szukać"))
+    out = llm.chat([{"role": "user", "content": "pizza przy alei Witosa"}], HERE)
+    assert "Nie udało się znaleźć" in out["reply"] and out["restaurants"] == []
+
+
+def test_request_for_location_is_forced_into_search_when_place_named(monkeypatch):
+    sent = groq(monkeypatch, (200, {"content": "Ustaw lokalizację u góry ekranu."}), (200, NEAR_CALL),
+                (200, {"content": "Są."}))
+    monkeypatch.setattr(llm.restaurants, "geocode", lambda q: WITOSA)
+    monkeypatch.setattr(llm, "search", lambda *a, **k: {"restaurants": [], "exact_match": False, "demo_data": False})
+    llm.chat([{"role": "user", "content": "najlepsze restauracje przy alei Witosa w Lublinie"}], None)
+    assert sent[1]["tool_choice"] == llm.FORCE_SEARCH
+
+
+def test_outside_lublin_finds_nothing_and_says_so(monkeypatch):
+    monkeypatch.setattr(r, "LUBLIN_ONLY", True)
+    monkeypatch.setattr(r, "fetch", lambda *a: pytest.fail("bez OpenStreetMap"))
+    assert r.search(*HERE)["restaurants"] == []
+    groq(monkeypatch, (200, CALL))
+    out = llm.chat([{"role": "user", "content": "pizza"}], HERE)
+    assert out == {"reply": templates.OUTSIDE_LUBLIN, "restaurants": []}
+
+
+def test_lublin_still_uses_demo_base(monkeypatch):
+    monkeypatch.setattr(r, "LUBLIN_ONLY", True)
+    result = r.search(51.2483, 22.5602)  # Plac Litewski
+    assert result["demo_data"] and len(result["restaurants"]) == 3

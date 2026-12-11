@@ -12,6 +12,15 @@ app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "testserver"])
 
 
+@app.middleware("http")
+async def always_fresh(request, call_next):
+    """Przeglądarka sprawdza przy każdym wejściu, czy pliki strony się zmieniły. Bez tego po
+    aktualizacji potrafiła wziąć nowy app.js ze starym profile.js i strona przestawała działać."""
+    response = await call_next(request)
+    response.headers["Cache-Control"] = "no-cache"
+    return response
+
+
 class Message(BaseModel):
     role: Literal["user", "assistant"]
     content: str = Field(min_length=1, max_length=2000)
@@ -50,6 +59,7 @@ class ChatRequest(BaseModel):
     messages: list[Message] = Field(min_length=1, max_length=20)
     location: Location | None = None
     shown: list[Shown] = Field([], max_length=3)
+    choose_place: bool = False  # kilka zapisanych miejsc, żadne jeszcze nie wybrane
 
 
 @app.post("/api/chat")
@@ -58,7 +68,7 @@ def chat(request: ChatRequest):
     try:
         # exclude_unset: brak pola ma zostać brakiem, a nie pustą wartością.
         shown = [p.model_dump(exclude_unset=True) for p in request.shown]
-        return llm.chat([m.model_dump() for m in request.messages], place, shown)
+        return llm.chat([m.model_dump() for m in request.messages], place, shown, request.choose_place)
     except (llm.LLMError, restaurants.SourceError) as error:
         raise HTTPException(503, str(error)) from error
 
